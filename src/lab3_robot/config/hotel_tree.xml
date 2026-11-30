@@ -1,0 +1,13 @@
+<root BTCPP_format="4" main_tree_to_execute="HotelCleaning">
+  <BehaviorTree ID="HotelCleaning">
+    <Sequence>
+      <Fallback><CheckSupplies/><FetchSupplies/></Fallback>
+      <Fallback>
+        <CheckBed/>
+        <RetryUntilSuccessful num_attempts="3"><CleanBed/></RetryUntilSuccessful>
+      </Fallback>
+      <ChangeLinen/>
+      <ChangeBlanket/>
+    </Sequence>
+  </BehaviorTree>
+</root>

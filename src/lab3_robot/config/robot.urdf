@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<robot name="lab3_joint">
+  <link name="base_link"/><link name="arm_link"/>
+  <joint name="joint1" type="revolute">
+    <parent link="base_link"/><child link="arm_link"/>
+    <axis xyz="0 0 1"/><limit lower="-3.14" upper="3.14" effort="10" velocity="2"/>
+  </joint>
+  <ros2_control name="MockJoint" type="system">
+    <hardware><plugin>mock_components/GenericSystem</plugin></hardware>
+    <joint name="joint1">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"><param name="initial_value">0.0</param></state_interface>
+    </joint>
+  </ros2_control>
+</robot>

@@ -1,0 +1,17 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 20
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    joint_controller:
+      type: forward_command_controller/ForwardCommandController
+    backup_controller:
+      type: forward_command_controller/ForwardCommandController
+joint_controller:
+  ros__parameters:
+    joints: [joint1]
+    interface_name: position
+backup_controller:
+  ros__parameters:
+    joints: [joint1]
+    interface_name: position
