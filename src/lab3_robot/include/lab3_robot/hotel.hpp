@@ -5,7 +5,7 @@
 #include <string>
 #include <stdexcept>
 
-// Спільна модель кімнати для обох способів координації.
+// Спільна модель кімнати для обох способів координації
 struct HotelRoom {
     bool pillows = false;
     bool sheets = false;
