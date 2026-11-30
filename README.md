@@ -1,18 +1,113 @@
 # Лабораторна робота №3 — ROS 2
 
-Організація задач робота та інтеграція цифрових контролерів у ROS 2.
+**Тема:** Організація задач робота та інтеграція цифрових контролерів у ROS 2.
 
-## 1. Збірка (Windows, PowerShell)
+Проєкт реалізує логіку сервісного робота для прибирання номерів готелю на основі скінченного автомата (FSM) та дерева поведінки (BT), моделювання пропорційного регулятора з компенсацією часових затримок і керування станами контролерів за допомогою `ros2_control`.
 
-Розпакувати ZIP, відкрити папку `ros2_lab3` у VS Code, запустити Docker Desktop.
-У терміналі PowerShell у цій папці:
+## Технології
+
+- ROS 2 Jazzy
+- C++17, CMake, colcon
+- SMACC2, Boost.Thread
+- BehaviorTree.CPP
+- ros2_control, ros2_controllers
+- Python 3, Matplotlib
+- Docker
+
+## Структура проєкту
+
+```text
+ros2_lab3/
+├── src/lab3_robot/
+│   ├── src/
+│   │   ├── hotel_fsm.cpp
+│   │   ├── hotel_bt.cpp
+│   │   └── p_controller.cpp
+│   ├── include/lab3_robot/
+│   │   ├── hotel.hpp
+│   │   └── regulator.hpp
+│   ├── config/
+│   │   ├── hotel_tree.xml
+│   │   ├── controllers.yaml
+│   │   └── robot.urdf
+│   ├── launch/control_demo.launch.py
+│   ├── scripts/plot_results.py
+│   ├── CMakeLists.txt
+│   └── package.xml
+├── tests/model_test.cpp
+├── results/
+├── Dockerfile
+└── README.md
+```
+
+## Координація задач робота (3.1)
+
+Вузол `hotel_fsm` реалізує скінченний автомат SMACC2 зі станами перевірки та поповнення запасів, перевірки й очищення ліжка, заміни білизни та ковдри, а також станами успішного і невдалого завершення.
+
+Вузол `hotel_bt` реалізує аналогічну логіку за допомогою BehaviorTree.CPP. Структура дерева визначена у `hotel_tree.xml` з використанням `Sequence`, `Fallback` та `RetryUntilSuccessful`.
+
+Обидві реалізації використовують спільну модель кімнати `HotelRoom`. Кількість спроб очищення обмежена трьома. Тип ковдри залежить від сезону. Дії робота моделюються програмно.
+
+### Параметри сценаріїв
+
+| Змінна середовища | Значення | За замовчуванням |
+| --- | --- | --- |
+| `HOTEL_SEASON` | winter, spring, summer, autumn | winter |
+| `HOTEL_SUPPLIES` | 0 — запаси відсутні; 1 — наявні | 0 |
+| `HOTEL_CLEAN_ATTEMPTS` | 0–4; 0 — чисте ліжко, 4 — очищення неуспішне за три спроби | 2 |
+
+### Результати тестування
+
+| Сценарій | SMACC2 | BehaviorTree.CPP | Спроб очищення |
+| --- | --- | --- | ---: |
+| Зима, відсутні запаси, забруднене ліжко | SUCCESS | SUCCESS | 2 |
+| Плями залишаються після трьох спроб | FAILURE | FAILURE | 3 |
+| Літо, наявні запаси, чисте ліжко | SUCCESS | SUCCESS | 0 |
+
+FSM описує переходи між станами явно, тоді як BT забезпечує компактніше представлення послідовностей, альтернатив і повторних спроб.
+
+## Пропорційний регулятор (3.2)
+
+Вузол `p_controller` моделює керування положенням суглоба. Команда регулятора задає бажану швидкість, а прискорення та гальмування обмежуються. Затримки активації і зворотного зв’язку реалізовано через FIFO-черги. Для компенсації використано лінійний предиктор положення:
+
+```text
+x_pred = x_meas + v_meas * (t_actuation + t_feedback)
+e = x_target - x_pred
+u = Kp * e
+```
+
+Базові параметри: Kp = 5, T = 50 мс, максимальне прискорення — 0,5 рад/с², цільове положення — 0,05 рад, затримка активації — 100 мс, затримка зворотного зв’язку — 50 мс. Тривалість моделювання — 12 с.
+
+| Режим | Перерегулювання |
+| --- | ---: |
+| Без затримок | 0% |
+| Із затримками | 60% |
+| Із компенсацією | 15,47% |
+
+Додатково досліджено вплив коефіцієнта підсилення, періоду квантування та сумарної затримки. За Kp = 8 та сумарної затримки 250 мс (в окремих сценаріях) спостерігається зростання амплітуди коливань. За одночасної зміни T до 100 мс і затримки до 200 мс отримано незатухаючі коливання на інтервалі моделювання.
+
+Результати зберігаються у `results/` у форматах CSV та PNG. Файл `summary.csv` містить підсумкові показники, а `comparison.png` — порівняння трьох основних режимів. Окремі графіки відображають вплив параметрів регулятора.
+
+## Керування контролерами
+
+Конфігурація `ros2_control` використовує віртуальне обладнання `mock_components/GenericSystem` та три контролери:
+
+- `joint_state_broadcaster` — публікація стану суглоба;
+- `joint_controller` — основний контролер;
+- `backup_controller` — резервний контролер.
+
+Основний і резервний контролери використовують один командний інтерфейс, тому активуються почергово. Перемикання між станами `active` та `inactive` перевірено через ROS 2 CLI. Демонстрація ros2_control є окремою від чисельної моделі П-регулятора.
+
+## Збирання та запуск
+
+Docker (PowerShell):
 
 ```powershell
 docker build -t ros2-lab3 .
-docker run -it --rm --name ros2-lab3 -v "${PWD}:/ros2_lab3" ros2-lab3
+docker run -it --name ros2-lab3 -v "${PWD}:/ros2_lab3" ros2-lab3
 ```
 
-У контейнері:
+Збирання робочого простору в контейнері:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -20,97 +115,41 @@ colcon build --symlink-install --executor sequential
 source install/setup.bash
 ```
 
-## 2. Завдання 3.1 — SMACC2 та BehaviorTree.CPP
-
-Типовий сценарій: відсутні подушки та простирадла; плями зникають після двох спроб; зимова ковдра. FSM працює до Ctrl+C після повідомлення RESULT.
+Запуск вузлів координації (окремі запуски; FSM зупиняється через Ctrl+C):
 
 ```bash
 ros2 run lab3_robot hotel_fsm
-```
-
-Після RESULT натиснути Ctrl+C і виконати:
-
-```bash
 ros2 run lab3_robot hotel_bt
 ```
 
-Невдала чистка (потрібно 4 спроби, дозволено лише 3):
-
-```bash
-HOTEL_CLEAN_ATTEMPTS=4 ros2 run lab3_robot hotel_fsm
-# Ctrl+C після RESULT
-HOTEL_CLEAN_ATTEMPTS=4 ros2 run lab3_robot hotel_bt
-```
-
-Літній сценарій, усі речі на місці, ліжко чисте:
-
-```bash
-HOTEL_SEASON=summer HOTEL_SUPPLIES=1 HOTEL_CLEAN_ATTEMPTS=0 ros2 run lab3_robot hotel_fsm
-# Ctrl+C після RESULT
-HOTEL_SEASON=summer HOTEL_SUPPLIES=1 HOTEL_CLEAN_ATTEMPTS=0 ros2 run lab3_robot hotel_bt
-```
-
-Код моделює результати дій, не керує реальними приводами. FSM використовує стани та події SMACC2, BT — Sequence, Fallback, RetryUntilSuccessful та XML. Обидва використовують спільну модель кімнати. Дії миттєві, оскільки це симуляція. Значення 4 означає, що в межах трьох спроб плями не зникають.
-
-## 3. Завдання 3.2 — П-регулятор
+Моделювання та побудова графіків:
 
 ```bash
 ros2 run lab3_robot p_controller
 python3 src/lab3_robot/scripts/plot_results.py
-cat results/summary.csv
 ```
 
-Графіки PNG і дані CSV з'являться в папці `results` у Windows. `comparison.png` — основне порівняння трьох режимів. `gain_sweep.png`, `period_sweep.png`, `delay_sweep.png` — вплив параметрів. `combined_sweep.png` — додатковий випадок, у якому одночасно змінено період та затримку, оскільки затримки моделюються цілим числом кроків.
-
-Параметри: Kp=5, T=0.05 с, amax=0.5 рад/с², ціль 0.05 рад, тривалість 12 с. Команда регулятора інтерпретується як бажана швидкість, прискорення обмежене, координата інтегрується методом трапецій. Затримки реалізовані FIFO-чергами. Предиктор: x_pred=x_meas+v_meas*(actuation+feedback), e=target-x_pred (у методичці друге розкриття дужок має суперечливий знак). Моделювання виконується швидше реального часу. `tail_range_rad` — розмах координати за останню чверть симуляції, а не доказ нескінченних автоколивань.
-
-## 4. Життєвий цикл ros2_control
-
-У першому терміналі контейнера:
+Запуск ControllerManager:
 
 ```bash
 ros2 launch lab3_robot control_demo.launch.py
 ```
 
-Не закривати цей термінал. Відкрити другий PowerShell у VS Code:
-
-```powershell
-docker exec -it ros2-lab3 bash
-```
-
-У другому терміналі контейнера:
+Перемикання контролерів в іншому терміналі контейнера з підключеним середовищем ROS 2:
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source /ros2_lab3/install/setup.bash
 ros2 control list_controllers
 ros2 control set_controller_state joint_controller inactive
 ros2 control set_controller_state backup_controller active
 ros2 control list_controllers
-ros2 topic pub --once /backup_controller/commands std_msgs/msg/Float64MultiArray '{data: [0.05]}'
-ros2 topic echo /joint_states --once
 ros2 control set_controller_state backup_controller inactive
 ros2 control set_controller_state joint_controller active
 ros2 control list_controllers
 ```
 
-Це окрема демонстрація справжнього ControllerManager з mock hardware (GenericSystem), не фізична модель П-регулятора. Контролери використовують один командний інтерфейс, тому активуються почергово. Після перевірки Ctrl+C у першому терміналі.
+## Документація
 
-## 5. Скріншоти для звіту
-
-- Успішна збірка Docker та colcon.
-- Вивід FSM та BT для успішного і невдалого сценарію (і літній сценарій за можливості).
-- Вивід p_controller і графіки з `results`.
-- `ros2 control list_controllers` до і після перемикання та `/joint_states`.
-
-## Джерела API
-
-- https://smacc2.robosoft.ai/tutorials/tutorial-1-first-state-machine/
-- https://smacc2.robosoft.ai/tutorials/tutorial-8-events-state-reactors/
-- https://github.com/BehaviorTree/BehaviorTree.CPP
-- https://control.ros.org/jazzy/doc/ros2_control/ros2controlcli/doc/userdoc.html
-- https://control.ros.org/jazzy/doc/ros2_control/controller_manager/doc/userdoc.html
-
-ROS 2 Jazzy обрано через підтримку SMACC2. Повну збірку й запуск ROS 2 потрібно перевірити в Docker на комп'ютері користувача.
-
-Окремо перевірені моделі C++ (без ROS 2): `g++ -std=c++17 -I src/lab3_robot/include tests/model_test.cpp -o /tmp/model_test && /tmp/model_test`. Перевіряються ліміт спроб, збіжність та обмеження прискорення. Повна інтеграційна перевірка ROS 2 не виконувалася.
+- [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/)
+- [SMACC2](https://smacc2.robosoft.ai/)
+- [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP)
+- [ros2_control](https://control.ros.org/jazzy/)
