@@ -32,7 +32,7 @@ inline std::vector<Sample> simulate(const Params& p) {
         commands.push_back(u);
         double applied = commands.front(); commands.pop_front();
         samples.push_back({i * p.dt, x, v, xm, vm, pred, u, applied});
-        // Команда є бажаною швидкістю. Прискорення обмежене симетрично.
+        // Команда є бажаною швидкістю. Прискорення обмежене симетрично
         double next_v = v + std::clamp(applied - v, -p.amax * p.dt, p.amax * p.dt);
         x += (v + next_v) * 0.5 * p.dt;
         v = next_v;
